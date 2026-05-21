@@ -1,0 +1,44 @@
+# Byte-compiled / Python cache
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Distribution / packaging
+*.egg-info/
+dist/
+build/
+
+# Editor/IDE
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# OS files
+Thumbs.db
+.DS_Store
+
+# Secrets and credentials
+.env
+.aws/
+*.pem
+*.key
+
+# Logs
+.log
+
+# OneDrive/temporary files
+~$*
+
+# Common config
+secrets.yml
+secrets.yaml
+credentials.yaml
+credentials.yml
+
+# Ignore machine-specific config file
+config.local.yaml
