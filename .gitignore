@@ -1,44 +1,39 @@
-# Byte-compiled / Python cache
+# Python bytecode and test/tool caches
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
-# Virtual environments
-venv/
+# Virtual environments and local secrets
 .venv/
+venv/
 env/
+.env
+.env.*
+!.env.example
+.aws/
+*.pem
+*.key
+secrets.yml
+secrets.yaml
+credentials.yml
+credentials.yaml
+config.local.yaml
 
-# Distribution / packaging
+# Build and packaging output
 *.egg-info/
 dist/
 build/
 
-# Editor/IDE
+# Editor and OS files
 .vscode/
 .idea/
 *.sublime-project
 *.sublime-workspace
-
-# OS files
-Thumbs.db
 .DS_Store
+Thumbs.db
 
-# Secrets and credentials
-.env
-.aws/
-*.pem
-*.key
-
-# Logs
-.log
-
-# OneDrive/temporary files
+# Logs and temporary files
+*.log
 ~$*
-
-# Common config
-secrets.yml
-secrets.yaml
-credentials.yaml
-credentials.yml
-
-# Ignore machine-specific config file
-config.local.yaml

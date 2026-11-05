@@ -1,0 +1,6 @@
+# Local and AWS project dependencies.
+# AWS Glue provides its own managed PySpark/AWS Glue runtime; do not install those
+# managed runtime packages into this local requirements file.
+kafka-python==2.0.2
+PyYAML==6.0.2
+boto3==1.35.99

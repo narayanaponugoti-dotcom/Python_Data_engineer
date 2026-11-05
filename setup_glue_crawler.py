@@ -1,128 +1,70 @@
-"""
-setup_glue_crawler.py
----------------------
-Utility script — run once from your local machine using AWS CLI credentials.
-Creates and starts Glue Crawlers for Silver and Gold S3 layers.
-These crawlers auto-register tables in the Glue Data Catalog → queryable via Athena.
+"""Create and run Glue crawlers for the configured Silver and Gold S3 paths."""
 
-Prerequisites:
-    pip install boto3
-    aws configure   (set your AWS credentials)
-"""
+import logging
+import time
+from pathlib import Path
 
 import boto3
-import time
 import yaml
-import logging
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s — %(message)s")
 log = logging.getLogger(__name__)
-
-with open("C:\\Users\\naray\\OneDrive\\Desktop\\ETL_prject\\aws\\config.yaml", "r") as f:
-    cfg = yaml.safe_load(f)
-
-AWS_REGION    = cfg["aws"]["region"]
-S3_BUCKET     = cfg["aws"]["s3_bucket"]
-GLUE_ROLE_ARN = cfg["aws"]["glue_role_arn"]
-DB_NAME       = cfg["glue"]["database_name"]
-
-glue = boto3.client("glue", region_name=AWS_REGION)
+CONFIG_PATH = Path(__file__).with_name("config.yaml")
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# Helper: create Glue database if not exists
-# ─────────────────────────────────────────────────────────────────────────────
-def create_database():
+def main() -> None:
+    """Create the catalog database and crawlers, then start each crawler."""
+    with CONFIG_PATH.open(encoding="utf-8") as config_file:
+        config = yaml.safe_load(config_file)
+
+    region = config["aws"]["region"]
+    bucket = config["aws"]["s3_bucket"]
+    role_arn = config["aws"]["glue_role_arn"]
+    database = config["glue"]["database_name"]
+    if "YOUR_" in bucket or "YOUR_" in role_arn:
+        raise ValueError("Set your own S3 bucket and Glue role in config.yaml before deployment.")
+
+    glue = boto3.client("glue", region_name=region)
     try:
-        glue.create_database(DatabaseInput={"Name": DB_NAME})
-        log.info(f"Glue database created: {DB_NAME}")
+        glue.create_database(DatabaseInput={"Name": database})
+        log.info("Created Glue database: %s", database)
     except glue.exceptions.AlreadyExistsException:
-        log.info(f"Glue database already exists: {DB_NAME}")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Helper: create a crawler
-# ─────────────────────────────────────────────────────────────────────────────
-def create_crawler(crawler_name: str, s3_path: str, table_prefix: str):
-    try:
-        glue.create_crawler(
-            Name=crawler_name,
-            Role=GLUE_ROLE_ARN,
-            DatabaseName=DB_NAME,
-            Targets={"S3Targets": [{"Path": s3_path}]},
-            TablePrefix=table_prefix,
-            SchemaChangePolicy={
-                "UpdateBehavior": "UPDATE_IN_DATABASE",
-                "DeleteBehavior": "LOG",
-            },
-            RecrawlPolicy={"RecrawlBehavior": "CRAWL_NEW_FOLDERS_ONLY"},
-            Schedule="cron(0/30 * * * ? *)",   # every 30 minutes
-        )
-        log.info(f"Crawler created: {crawler_name} → {s3_path}")
-    except glue.exceptions.AlreadyExistsException:
-        log.info(f"Crawler already exists: {crawler_name}")
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Helper: start crawler and wait
-# ─────────────────────────────────────────────────────────────────────────────
-def run_crawler(crawler_name: str):
-    log.info(f"Starting crawler: {crawler_name}")
-    glue.start_crawler(Name=crawler_name)
-
-    while True:
-        response = glue.get_crawler(Name=crawler_name)
-        state    = response["Crawler"]["State"]
-        log.info(f"  Crawler state: {state}")
-        if state == "READY":
-            log.info(f"  Crawler finished: {crawler_name}")
-            break
-        time.sleep(15)
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Main
-# ─────────────────────────────────────────────────────────────────────────────
-def main():
-    create_database()
+        log.info("Glue database already exists: %s", database)
 
     crawlers = [
-        {
-            "name":   "crawler-silver-orders",
-            "path":   f"s3://{S3_BUCKET}/silver/orders/",
-            "prefix": "silver_",
-        },
-        {
-            "name":   "crawler-gold-hourly-revenue",
-            "path":   f"s3://{S3_BUCKET}/gold/hourly_revenue/",
-            "prefix": "gold_",
-        },
-        {
-            "name":   "crawler-gold-product-summary",
-            "path":   f"s3://{S3_BUCKET}/gold/product_summary/",
-            "prefix": "gold_",
-        },
-        {
-            "name":   "crawler-gold-city-summary",
-            "path":   f"s3://{S3_BUCKET}/gold/city_summary/",
-            "prefix": "gold_",
-        },
-        {
-            "name":   "crawler-gold-payment-summary",
-            "path":   f"s3://{S3_BUCKET}/gold/payment_summary/",
-            "prefix": "gold_",
-        },
+        ("crawler-silver-orders", f"s3://{bucket}/silver/orders/", "silver_"),
+        ("crawler-gold-hourly-revenue", f"s3://{bucket}/gold/hourly_revenue/", "gold_"),
+        ("crawler-gold-product-summary", f"s3://{bucket}/gold/product_summary/", "gold_"),
+        ("crawler-gold-city-summary", f"s3://{bucket}/gold/city_summary/", "gold_"),
+        ("crawler-gold-payment-summary", f"s3://{bucket}/gold/payment_summary/", "gold_"),
     ]
 
-    for c in crawlers:
-        create_crawler(c["name"], c["path"], c["prefix"])
+    for name, s3_path, prefix in crawlers:
+        try:
+            glue.create_crawler(
+                Name=name,
+                Role=role_arn,
+                DatabaseName=database,
+                Targets={"S3Targets": [{"Path": s3_path}]},
+                TablePrefix=prefix,
+                SchemaChangePolicy={"UpdateBehavior": "UPDATE_IN_DATABASE", "DeleteBehavior": "LOG"},
+                RecrawlPolicy={"RecrawlBehavior": "CRAWL_NEW_FOLDERS_ONLY"},
+            )
+            log.info("Created crawler %s for %s", name, s3_path)
+        except glue.exceptions.AlreadyExistsException:
+            log.info("Crawler already exists: %s", name)
 
-    log.info("\nRunning all crawlers sequentially...")
-    for c in crawlers:
-        run_crawler(c["name"])
+    for name, _, _ in crawlers:
+        state = glue.get_crawler(Name=name)["Crawler"]["State"]
+        if state == "READY":
+            glue.start_crawler(Name=name)
+        else:
+            log.info("Crawler %s is already in state %s; skipping start", name, state)
+        while glue.get_crawler(Name=name)["Crawler"]["State"] == "RUNNING":
+            time.sleep(15)
+        log.info("Crawler completed: %s", name)
 
-    log.info("\nAll crawlers completed. Tables registered in Glue Catalog.")
-    log.info(f"Open Athena → select database '{DB_NAME}' → run SQL queries.")
+    log.info("Crawler setup complete; inspect the %s database in Athena.", database)
 
 
 if __name__ == "__main__":

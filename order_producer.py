@@ -1,125 +1,89 @@
-"""
-order_producer.py
------------------
-Simulates real-time e-commerce order events and publishes them to a Kafka topic.
-Connects to: Amazon MSK (or local Kafka)
-Publishes to: Kafka topic  →  'orders-raw'
-"""
+"""Simulate e-commerce orders and publish them to a Kafka topic."""
 
 import json
+import logging
 import random
 import time
-import logging
+from datetime import datetime, timezone
+from pathlib import Path
+
 import yaml
 from kafka import KafkaProducer
-from kafka.errors import KafkaError
-from datetime import datetime
 
-# ── Logging ──────────────────────────────────────────────────────────────────
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [PRODUCER] %(levelname)s — %(message)s"
+    format="%(asctime)s [PRODUCER] %(levelname)s — %(message)s",
 )
 log = logging.getLogger(__name__)
+CONFIG_PATH = Path(__file__).with_name("config.yaml")
 
-# ── Load config ───────────────────────────────────────────────────────────────
-with open("C:\\Users\\naray\\OneDrive\\Desktop\\ETL_prject\\aws\\config.yaml", "r") as f:
-    cfg = yaml.safe_load(f)
-
-BROKER      = cfg["kafka"]["broker"]
-TOPIC       = cfg["kafka"]["topic_raw"]
-INTERVAL_S  = cfg["producer"]["interval_seconds"]
-BATCH_SIZE  = cfg["producer"]["batch_size"]
-
-# ── Sample data ───────────────────────────────────────────────────────────────
 PRODUCTS = {
-    "laptop":   {"category": "electronics", "price_range": (400, 1500)},
-    "phone":    {"category": "electronics", "price_range": (200, 1200)},
-    "tablet":   {"category": "electronics", "price_range": (150, 800)},
-    "headphones":{"category": "accessories","price_range": (20, 300)},
-    "charger":  {"category": "accessories", "price_range": (10, 80)},
-    "t-shirt":  {"category": "clothing",    "price_range": (10, 60)},
-    "jeans":    {"category": "clothing",    "price_range": (30, 120)},
-    "shoes":    {"category": "footwear",    "price_range": (40, 250)},
-    "watch":    {"category": "accessories", "price_range": (50, 500)},
-    "book":     {"category": "education",   "price_range": (5, 50)},
+    "laptop": {"category": "electronics", "price_range": (400, 1500)},
+    "phone": {"category": "electronics", "price_range": (200, 1200)},
+    "tablet": {"category": "electronics", "price_range": (150, 800)},
+    "headphones": {"category": "accessories", "price_range": (20, 300)},
+    "charger": {"category": "accessories", "price_range": (10, 80)},
+    "t-shirt": {"category": "clothing", "price_range": (10, 60)},
+    "jeans": {"category": "clothing", "price_range": (30, 120)},
+    "shoes": {"category": "footwear", "price_range": (40, 250)},
+    "watch": {"category": "accessories", "price_range": (50, 500)},
+    "book": {"category": "education", "price_range": (5, 50)},
 }
-STATUSES   = ["placed", "confirmed", "shipped", "delivered", "cancelled"]
-CITIES     = ["Mumbai", "Delhi", "Bangalore", "Hyderabad", "Chennai", "Pune"]
-PAYMENT    = ["credit_card", "debit_card", "upi", "netbanking", "cod"]
+STATUSES = ["placed", "confirmed", "shipped", "delivered", "cancelled"]
+CITIES = ["Mumbai", "Delhi", "Bangalore", "Hyderabad", "Chennai", "Pune"]
+PAYMENT_METHODS = ["credit_card", "debit_card", "upi", "netbanking", "cod"]
 
 
 def generate_order(order_id: int) -> dict:
-    """Generate a single synthetic order event."""
-    product_name = random.choice(list(PRODUCTS.keys()))
-    product_meta = PRODUCTS[product_name]
-    low, high    = product_meta["price_range"]
-    quantity     = random.randint(1, 4)
-    unit_price   = round(random.uniform(low, high), 2)
-
-    # Inject ~5% bad records to test data quality layer
-    if random.random() < 0.05:
-        return {
-            "order_id":       None,           # bad record — missing key
-            "user_id":        random.randint(1, 10000),
-            "product":        product_name,
-            "category":       product_meta["category"],
-            "quantity":       quantity,
-            "unit_price":     unit_price,
-            "total_amount":   round(unit_price * quantity, 2),
-            "status":         random.choice(STATUSES),
-            "city":           random.choice(CITIES),
-            "payment_method": random.choice(PAYMENT),
-            "event_timestamp": datetime.utcnow().isoformat(),
-        }
-
+    """Generate one synthetic order, injecting occasional invalid records."""
+    product_name = random.choice(list(PRODUCTS))
+    product = PRODUCTS[product_name]
+    quantity = random.randint(1, 4)
+    unit_price = round(random.uniform(*product["price_range"]), 2)
+    # Deliberately inject invalid data to exercise the Silver quality checks.
+    invalid_order = random.random() < 0.05
     return {
-        "order_id":        order_id,
-        "user_id":         random.randint(1, 10000),
-        "product":         product_name,
-        "category":        product_meta["category"],
-        "quantity":        quantity,
-        "unit_price":      unit_price,
-        "total_amount":    round(unit_price * quantity, 2),
-        "status":          random.choice(STATUSES),
-        "city":            random.choice(CITIES),
-        "payment_method":  random.choice(PAYMENT),
-        "event_timestamp": datetime.utcnow().isoformat(),
+        "order_id": None if invalid_order else order_id,
+        "user_id": random.randint(1, 10000),
+        "product": product_name,
+        "category": product["category"],
+        "quantity": quantity,
+        "unit_price": unit_price,
+        "total_amount": round(unit_price * quantity, 2),
+        "status": random.choice(STATUSES),
+        "city": random.choice(CITIES),
+        "payment_method": random.choice(PAYMENT_METHODS),
+        "event_timestamp": datetime.now(timezone.utc).isoformat(),
     }
 
 
-def on_success(metadata):
-    log.info(f"Sent → topic={metadata.topic} partition={metadata.partition} offset={metadata.offset}")
+def main() -> None:
+    """Load local configuration and continuously publish order batches."""
+    with CONFIG_PATH.open(encoding="utf-8") as config_file:
+        config = yaml.safe_load(config_file)
 
+    broker = config["kafka"]["broker"]
+    topic = config["kafka"]["topic_raw"]
+    interval_seconds = config["producer"]["interval_seconds"]
+    batch_size = config["producer"]["batch_size"]
 
-def on_error(e):
-    log.error(f"Failed to send message: {e}")
-
-def main():
     producer = KafkaProducer(
-        bootstrap_servers=BROKER,
-        value_serializer=lambda v: json.dumps(v).encode("utf-8"),
+        bootstrap_servers=broker,
+        value_serializer=lambda value: json.dumps(value).encode("utf-8"),
         retries=5,
-        acks="all",                          # wait for all replicas
+        acks="all",
         compression_type="gzip",
     )
-
-    log.info(f"Producer started → broker={BROKER} | topic={TOPIC}")
+    log.info("Producer started → broker=%s | topic=%s", broker, topic)
     order_id = 100000
-
     try:
         while True:
-            for _ in range(BATCH_SIZE):
-                order  = generate_order(order_id)
-                future = producer.send(TOPIC, value=order)
-                future.add_callback(on_success)
-                future.add_errback(on_error)
+            for _ in range(batch_size):
+                producer.send(topic, value=generate_order(order_id))
                 order_id += 1
-
             producer.flush()
-            log.info(f"Batch of {BATCH_SIZE} events flushed. Next order_id={order_id}")
-            time.sleep(INTERVAL_S)
-
+            log.info("Batch of %s events flushed; next order_id=%s", batch_size, order_id)
+            time.sleep(interval_seconds)
     except KeyboardInterrupt:
         log.info("Producer stopped by user.")
     finally:

@@ -1,42 +1,27 @@
-# config.yaml
-# ──────────────────────────────────────────────────────────────
-# Central configuration for the Real-Time Order Analytics project
-# Replace ALL placeholder values before running
-# ──────────────────────────────────────────────────────────────
-
+# Local project configuration. Replace AWS placeholders only for your own deployment.
 kafka:
-  # Local Kafka via Docker — FREE, replaces Amazon MSK
   broker: "localhost:9092"
   topic_raw: "orders-raw"
-  image: confluentinc/cp-kafka:latest
-  ports:
-    - "9092:9092"
-  environment:
-    KAFKA_BROKER_ID: 1
-    KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
-    KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092
-    KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
-    KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
 
 producer:
-  interval_seconds: 1                        # seconds between batches
-  batch_size: 10                             # events per batch
+  interval_seconds: 1
+  batch_size: 10
 
 aws:
-  region: "ap-south-1"                       # change to your AWS region
-  s3_bucket: "ecommerce-analytics-satya-2026 "             # e.g. ecommerce-analytics-2025
-  glue_role_arn: "arn:aws:iam::350475136292:role/Ecommerce_Glue_sevice_role"
+  region: "ap-south-1"
+  s3_bucket: "YOUR_S3_BUCKET"
+  glue_role_arn: "arn:aws:iam::YOUR_ACCOUNT_ID:role/YOUR_GLUE_ROLE"
 
 s3_paths:
-  bronze:      "s3://ecommerce-analytics-satya-2026/bronze_layer/"
-  silver:      "s3://ecommerce-analytics-satya-2026/silver_layer/"
-  gold:        "s3://ecommerce-analytics-satya-2026/gold_layer/"
-  quarantine:  "s3://ecommerce-analytics-satya-2026/quarantine_layeer"
-  checkpoints: "s3://ecommerce-analytics-satya-2026/check_points"
-  glue_scripts: "s3://ecommerce-analytics-satya-2026/glue_scripts"
+  bronze: "s3://YOUR_S3_BUCKET/bronze/orders/"
+  silver: "s3://YOUR_S3_BUCKET/silver/orders/"
+  gold: "s3://YOUR_S3_BUCKET/gold/"
+  quarantine: "s3://YOUR_S3_BUCKET/quarantine/orders/"
+  checkpoints: "s3://YOUR_S3_BUCKET/checkpoints/bronze/"
+  glue_scripts: "s3://YOUR_S3_BUCKET/glue-scripts/"
 
 glue:
   database_name: "ecommerce_analytics"
   bronze_job_name: "bronze-streaming-job"
   silver_job_name: "silver-transform-job"
-  gold_job_name:   "gold-aggregation-job"
+  gold_job_name: "gold-aggregation-job"
